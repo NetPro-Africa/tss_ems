@@ -82,9 +82,10 @@ export function suspendAction(status: string): {
  * one request per student, so the column waits for an endpoint that answers for
  * a page at a time.
  *
- * `guardians` names the households the school holds, keyed by id. The student
- * record carries `sparent_id` but no name to go with it, so without the
- * lookup the column falls back to whichever parent was typed onto the student.
+ * A student's guardians are not on this row: they are kept per student
+ * (`guardians/students/{id}`) and read on the student's own Guardians tab. No
+ * endpoint yet sends them beside a page of students, so the register's Parent
+ * column reads only the parent typed onto the student — at application, usually.
  */
 /**
  * The four the form offers. Typed free, the same faith reached this register
@@ -108,23 +109,16 @@ function religionOf(value: string | null | undefined): string {
   return RELIGIONS.find((one) => one.toLowerCase() === said.toLowerCase()) ?? said
 }
 
-export function studentRow(
-  student: Student,
-  guardians?: ReadonlyMap<string, string>,
-): Row {
-  const guardian = student.sparent
+export function studentRow(student: Student): Row {
   return {
     id: String(student.id),
     adm: text(student.regno ?? student.application_no),
     name: text([student.fname, student.mname, student.lname].filter(Boolean).join(' ')),
     [PHOTO_KEY]: studentPhoto(student.passporturl),
     arm: text(student.class_arm?.arm_name ?? student.department?.name),
-    // The linked household where one is known, and otherwise whichever parent
-    // was typed onto the student — which is all the student record itself holds.
-    parent: text(
-      guardians?.get(String(student.sparent_id)) ??
-        (student.fathersname || student.mothersname),
-    ),
+    // Whichever parent was typed onto the student — which is all the student
+    // record itself holds. See the note above `studentRow`.
+    parent: text(student.fathersname || student.mothersname),
     fees: BLANK,
     // `status` is where they are in admission — every enrolled student reads
     // "Admitted". `studentstatus` is the one that says Active or Suspended.
@@ -143,22 +137,10 @@ export function studentRow(
     address: text(student.address),
     origin: joined(student.community, student.state?.name, student.country?.name),
     school: text(student.previousschool),
-    // The linked household, expanded on the detail call. Each parent reads as
-    // name, phone and job; the student's own typed fields are the fallback for
-    // a record entered before a household was linked, and are usually empty.
-    father: joined(
-      guardian?.fathersname ?? student.fathersname,
-      guardian?.fatherphone ?? student.fatherphone,
-      guardian?.fathersjob,
-    ),
-    mother: joined(
-      guardian?.mothersname ?? student.mothersname,
-      guardian?.motherphone ?? student.motherphone,
-      guardian?.mothersjob,
-    ),
-    // The household's own, which the student record does not otherwise carry.
-    guardianEmail: text(guardian?.pemailaddress),
-    guardianHome: text(guardian?.address),
+    // The parents as the student record itself holds them — typed in at
+    // application. Who the school actually calls is the Guardians tab.
+    father: joined(student.fathersname, student.fatherphone),
+    mother: joined(student.mothersname, student.motherphone),
     admitted: text(student.admissiondate),
 
     // The edit form is keyed as the endpoint is, and prefills from here. Ids
@@ -173,7 +155,6 @@ export function studentRow(
     dob: isoBirthday(student.dob),
     department_id: id(student.department_id),
     class_arm_id: id(student.class_arm_id),
-    sparent_id: id(student.sparent_id),
     // The form picks a country by ISO code and a state by the school's own id,
     // so an edit opens on what the record holds. A country the school's table
     // numbers but no package does resolves to nothing, and the select opens

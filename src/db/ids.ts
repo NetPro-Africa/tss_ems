@@ -134,6 +134,10 @@ export const WRITE = {
   updateParent: 'parents.update',
   removeParent: 'parents.remove',
   setParentAccess: 'parents.setAccess',
+  /** A guardian attached to one student — `POST /guardians/students/{id}`. */
+  addGuardian: 'guardians.add',
+  /** Taken off that student — `DELETE /guardians/students/{id}/{guardianId}`. */
+  removeGuardian: 'guardians.remove',
   createTeacher: 'staff.createTeacher',
   updateTeacher: 'staff.updateTeacher',
   removeTeacher: 'staff.removeTeacher',

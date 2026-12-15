@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { BackLink } from '@/components/page/back-link'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { DateField } from '@/components/form/date-field'
+import { FileField } from '@/components/form/file-field'
 import { MoneyField } from '@/components/form/money-field'
 import { RemoteSelectField } from '@/components/form/remote-select-field'
 import {
@@ -49,7 +50,7 @@ const RichTextField = lazy(() =>
  * The students the API would not move, and what it said about each. Shaped like
  * the form's own error banner, since it is the same kind of news.
  */
-function NotMoved({ failures }: { failures: string[] }) {
+function NotMoved({ failures, heading }: { failures: string[]; heading?: string }) {
   return (
     <div
       role="alert"
@@ -58,9 +59,10 @@ function NotMoved({ failures }: { failures: string[] }) {
       <CircleAlert className="mt-px size-4.5 flex-none text-danger-ink" strokeWidth={2.2} />
       <div>
         <div className="font-heading text-sm font-extrabold">
-          {failures.length === 1
-            ? 'One student was not moved'
-            : `${failures.length} students were not moved`}
+          {heading ??
+            (failures.length === 1
+              ? 'One student was not moved'
+              : `${failures.length} students were not moved`)}
         </div>
         <ul className="mt-0.75 space-y-0.5 text-sm text-muted-foreground">
           {failures.map((failure) => (
@@ -83,9 +85,17 @@ function schemaFor(action: ActionDef) {
   // A field only some answers need. Checked here rather than on the field, so
   // declining an application is not held up asking which class to put them in.
   const conditional = action.fields.filter((field) => field.requiredWhen)
-  if (conditional.length === 0) return schema
+  // A file the flow cannot run without. The shared schema leaves every file
+  // optional, because a record's edit form opens with nothing chosen; a flow
+  // is never an edit, so here `required` means what it says.
+  const files = action.fields.filter((field) => field.file && field.required)
+  if (conditional.length === 0 && files.length === 0) return schema
 
   return schema.superRefine((values: Values, ctx) => {
+    for (const field of files) {
+      if (values[field.key] instanceof File) continue
+      ctx.addIssue({ code: 'custom', path: [field.key], message: 'Choose a file first' })
+    }
     for (const field of conditional) {
       const when = field.requiredWhen!
       if (values[when.field] !== when.is) continue
@@ -102,7 +112,11 @@ function schemaFor(action: ActionDef) {
 function defaultsFor(action: ActionDef): Values {
   const values: Values = { picks: action.picker?.preselected ?? [] }
   for (const field of action.fields) {
-    values[field.key] = field.value ?? (field.options?.[0] ?? '')
+    // A file starts with nothing chosen: an empty string is not a `File`, and
+    // the validator would refuse it before anybody had picked one.
+    values[field.key] = field.file
+      ? undefined
+      : (field.value ?? (field.options?.[0] ?? ''))
   }
   return values
 }
@@ -118,6 +132,16 @@ function renderField(field: ActionField) {
   if (field.money)
     return <MoneyField<Values> key={field.key} {...shared} placeholder={field.placeholder} />
   if (field.date) return <DateField<Values> key={field.key} {...shared} />
+  if (field.file)
+    return (
+      <FileField<Values>
+        key={field.key}
+        {...shared}
+        accept={field.file}
+        template={field.template}
+        maxSize={field.maxBytes}
+      />
+    )
   // The same branch a record form has, for the same reason: a flow that sends
   // somebody prose asks for it in the editor, not in a textarea. Lazy, so a
   // flow that asks for a figure never fetches it.
@@ -188,6 +212,7 @@ export function ActionPage({
   const confirm = useConfirm()
   const queryClient = useQueryClient()
   const [failures, setFailures] = useState<string[]>([])
+  const [failureHeading, setFailureHeading] = useState<string>()
   const form = useRecordForm<Values>(schemaFor(action), defaultsFor(action))
   const picked = (form.watch('picks') as string[] | undefined) ?? []
   // Watched rather than read once: the payment flow's figures move as the
@@ -231,6 +256,11 @@ export function ActionPage({
     // not move stay on screen with the reason the API gave for each.
     if (outcome.failures?.length) {
       setFailures(outcome.failures)
+      setFailureHeading(outcome.failureHeading)
+      // What has already gone through must not be sent twice: an import that
+      // enrolled most of a sheet takes the file off, so pressing the button
+      // again cannot enrol the same children a second time.
+      for (const key of outcome.reset ?? []) form.setValue(key, undefined)
       return
     }
     await navigate({ to: definition.path })
@@ -290,7 +320,9 @@ export function ActionPage({
             {action.fields.map(renderField)}
           </div>
 
-          {failures.length > 0 && <NotMoved failures={failures} />}
+          {failures.length > 0 && (
+            <NotMoved failures={failures} heading={failureHeading} />
+          )}
 
           <Rule />
 

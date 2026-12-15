@@ -1,7 +1,7 @@
-import { isUnsynced, UNSYNCED_REASON } from '../unsynced'
+import { canChange, isUnsynced, UNSYNCED_REASON } from '../unsynced'
 import { lazy, Suspense, useState } from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
-import { Pencil } from 'lucide-react'
+import { Link, useCanGoBack, useNavigate, useRouter } from '@tanstack/react-router'
+import { Pencil, Trash2 } from 'lucide-react'
 // `toast` goes back in with the buttons commented out below.
 import { BackLink } from '@/components/page/back-link'
 import { ExternalLink } from '@/components/common/external-link'
@@ -29,6 +29,7 @@ import type {
 } from '../types'
 // `fileActionToast` and `isFileAction` go back in with them.
 import { useRowAction } from '../use-row-action'
+import { useRemoveRecord } from '../use-remove-record'
 import { cn } from '@/lib/utils'
 import { DetailTabPanel } from './detail-tab-panel'
 
@@ -82,6 +83,9 @@ export function CollectionDetail({
   const navigate = useNavigate()
   const confirm = useConfirm()
   const rowAction = useRowAction(definition, confirm)
+  const router = useRouter()
+  const canGoBack = useCanGoBack()
+  const remove = useRemoveRecord(definition)
   // What `path` is called. Usually this collection's own register; for one
   // that has none — a topic lives under its subject — the definition says.
   const home = definition.homeLabel ?? definition.title.toLowerCase()
@@ -125,7 +129,35 @@ export function CollectionDetail({
    * rather than offering a button that would save into nothing.
    */
   const waiting = isUnsynced(record)
-  const editRoute = definition.readonly || waiting ? undefined : routes.edit
+  const editRoute =
+    definition.readonly || definition.editable === false || waiting ? undefined : routes.edit
+  /*
+   * A record that cannot be edited has no form to carry its delete, so the
+   * page offers it — a guardian taken off a student. The same guards the form
+   * applies: a removal the collection can make, on a record it may change.
+   */
+  const removeHere =
+    definition.editable === false &&
+    !definition.readonly &&
+    Boolean(definition.remove || definition.queueRemove) &&
+    canChange(record, definition.removeWhen)
+  const askRemove = () =>
+    confirm.ask({
+      title: `Remove this ${definition.noun}?`,
+      body:
+        definition.removeBody?.(record) ??
+        'This removes the record. Anything already raised against it stays in the audit log.',
+      subject: record[definition.nameKey],
+      cta: `Remove the ${definition.noun}`,
+      // Back the way the page was opened — the student whose guardian this
+      // was — and the register only where there is no way back.
+      onConfirm: () =>
+        remove
+          .mutateAsync(record.id)
+          .then(() =>
+            canGoBack ? router.history.back() : navigate({ to: definition.path }),
+          ),
+    })
   // The same control the register offers, where the office is looking at the
   // one record it applies to.
   const actionLabel = rowAction.spec?.label(record)
@@ -287,6 +319,11 @@ export function CollectionDetail({
               {linkButton}
               {flowButtons}
             </>
+          ) : removeHere ? (
+            <Button variant="outline" onClick={askRemove}>
+              <Trash2 className="size-3.75" strokeWidth={2} />
+              Remove
+            </Button>
           ) : !editRoute ? (
             // Commented out until the school decides what it should do — it
             // only raised a toast, and announcing a download that never

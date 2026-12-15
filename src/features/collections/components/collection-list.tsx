@@ -125,7 +125,12 @@ export function CollectionList({
   // page's primary action and wears its label, the rest stand beside it in
   // outline — the library issues a book and adds a title from the same strip.
   const listFlows = (flows ?? []).filter(
-    (one) => one.fromList && (one.allowed?.() ?? true),
+    (one) => one.fromList && !one.beside && (one.allowed?.() ?? true),
+  )
+  // Drawn in outline whatever the primary action is — importing students
+  // stands beside "Add student" rather than taking its place.
+  const besideFlows = (flows ?? []).filter(
+    (one) => one.beside && (one.allowed?.() ?? true),
   )
   const listFlow = listFlows[0]
   // Held as a `const` rather than read off `routes` at each use: a property
@@ -178,20 +183,23 @@ export function CollectionList({
   // neither pencil nor bin.
   const editRoute = definition.readonly ? undefined : routes.edit
 
-  const moreFlows =
-    primary === 'flow' && flowRoute
-      ? listFlows.slice(1).map((one) => (
-          <Button key={one.name} asChild variant="outline">
-            <Link
-              to={flowRoute}
-              params={{ collection: definition.id }}
-              search={{ flow: one.name }}
-            >
-              {one.label}
-            </Link>
-          </Button>
-        ))
-      : []
+  const flowButton = (one: FlowSpec) =>
+    flowRoute ? (
+      <Button key={one.name} asChild variant="outline">
+        <Link
+          to={flowRoute}
+          params={{ collection: definition.id }}
+          search={{ flow: one.name }}
+        >
+          {one.label}
+        </Link>
+      </Button>
+    ) : null
+  const besideButtons = besideFlows.map(flowButton)
+  const moreFlows = [
+    ...(primary === 'flow' ? listFlows.slice(1).map(flowButton) : []),
+    ...besideButtons,
+  ].filter(Boolean)
 
   const actions =
     definition.secondaryTo || moreFlows.length > 0 ? (
@@ -225,7 +233,18 @@ export function CollectionList({
         <EmptyState
           title={definition.emptyTitle}
           body={definition.emptyBody}
-          action={primaryAction}
+          action={
+            // An empty register is when a flow beside the primary is most
+            // wanted — a school with no students yet imports its first class.
+            besideButtons.some(Boolean) ? (
+              <div className="flex flex-wrap justify-center gap-2.5">
+                {primaryAction}
+                {besideButtons}
+              </div>
+            ) : (
+              primaryAction
+            )
+          }
         />
       ) : (
         <>

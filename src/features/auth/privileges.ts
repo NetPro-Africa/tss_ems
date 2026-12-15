@@ -129,6 +129,8 @@ export const PAGE_SECTIONS: Record<string, Section> = {
   applicants: 'admission',
 
   students: 'student',
+  // A student's guardians: their page and add form, reached from the student's.
+  'student-guardians': 'student',
   parents: 'student',
   'parents-invited': 'student',
 

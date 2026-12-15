@@ -34,7 +34,14 @@ import {
   studentMove,
 } from '@/portals/admin/collections/student-move';
 import { borrowBlock } from '@/features/library/loan-read';
-import { searchedLabel } from '@/features/collections/option-feeds';
+import { optionLabels, searchedLabel } from '@/features/collections/option-feeds';
+import { DOCUMENT_MAX_BYTES } from '@/lib/file-size';
+import {
+  importBody,
+  importOutcome,
+  rosterTemplate,
+  rosterTemplateName,
+} from '@/portals/admin/collections/student-import';
 import { formatDate, formatNaira, parseNaira } from '@/lib/format';
 import { dropMoneyReads } from '@/api/money';
 import { queryClient } from '@/lib/query-client';
@@ -47,6 +54,8 @@ export type AdminFlow = {
   label: string;
   /** The flow needs no record, so the list's primary action opens it. */
   fromList?: boolean;
+  /** Needs no record, and stands beside the list's primary action — see `FlowSpec.beside`. */
+  beside?: boolean;
   /** Records the flow can run against; offered on every record without it. */
   when?: (record: Row) => boolean;
   /** Whether it may be run at all — by this account, on this record. */
@@ -320,6 +329,110 @@ async function promote(row?: Row): Promise<ActionDef> {
         result,
         (id) => names.get(id) ?? `Student ${id}`,
       );
+    },
+  };
+}
+
+/**
+ * A whole class register from one CSV — `POST /students/import`.
+ *
+ * Not queued: the body carries a file, and the outbox holds no `File`. So it
+ * goes over the wire or not at all, which is what a register of children
+ * should do anyway — a sheet half-imported on a device and sent later is
+ * thirty enrolments nobody can see until they land.
+ *
+ * Every row goes into the one class and arm picked here, which is why both
+ * are asked before the file: a sheet carries names, not where they sit.
+ */
+async function importStudents(): Promise<ActionDef> {
+  /** What was picked, as the office reads it rather than as ids. */
+  const named = async (values: Record<string, unknown>) => {
+    const departmentId = String(values.department_id ?? '');
+    const [classes, arms] = await Promise.all([
+      optionLabels('classes').catch(() => new Map<string, string>()),
+      optionLabels('arms', departmentId).catch(() => new Map<string, string>()),
+    ]);
+    return {
+      className: classes.get(departmentId),
+      arm: arms.get(String(values.class_arm_id ?? '')),
+    };
+  };
+
+  return {
+    kicker: 'People · Student register',
+    title: 'Import students',
+    description:
+      'Enrol a whole class at once from a spreadsheet. Pick the class and arm they are joining, then upload the register as a CSV file — one student per row.',
+    summary: [],
+    fields: [
+      {
+        key: 'department_id',
+        label: 'Class',
+        required: true,
+        optionsFrom: 'classes',
+      },
+      {
+        key: 'class_arm_id',
+        label: 'Class arm',
+        required: true,
+        optionsFrom: 'arms',
+        dependsOn: 'department_id',
+        hint: 'Every student in the file joins this arm.',
+      },
+      {
+        key: 'roster',
+        label: 'Class register (CSV)',
+        required: true,
+        wide: true,
+        file: '.csv',
+        maxBytes: DOCUMENT_MAX_BYTES,
+        hint: 'One student per row: first name, last name, middle name (can be left empty), date of birth as DD/MM/YYYY, gender (Male or Female) and address. For example: Chidi, Okafor, Ebuka, 12/03/2011, Male, 14 Douglas Road, Owerri.',
+        template: {
+          label: 'Download the template',
+          note: 'A CSV with the column headings the school reads. Fill in one row per student, save it as CSV, and upload it here.',
+          build: async (values) => {
+            const { arm } = await named(values);
+            return {
+              file: new Blob([rosterTemplate()], { type: 'text/csv;charset=utf-8' }),
+              filename: rosterTemplateName(arm),
+            };
+          },
+        },
+      },
+    ],
+    cta: 'Import students',
+    footnote: 'Needs a connection — a file cannot be saved to send later.',
+    done: () => 'Students imported',
+    confirm: async (_total, values = {}) => {
+      const { className, arm } = await named(values);
+      const file = values.roster instanceof File ? values.roster.name : 'the file';
+      return {
+        title: 'Import these students?',
+        body: 'Every row in the file is enrolled as a new student in this class and arm. Check the file is the right one — importing it twice enrols everybody twice.',
+        subject: [className, arm, file].filter(Boolean).join(' · '),
+        cta: 'Import students',
+        cancel: 'Go back',
+      };
+    },
+    run: async (values) => {
+      const body = importBody(
+        values,
+        (value): value is File => value instanceof File,
+      );
+      const answer = await studentsService.import(body);
+      const { arm } = await named(values);
+      const outcome = importOutcome(answer, arm);
+      return {
+        ...outcome,
+        failureHeading:
+          outcome.failures.length === 1
+            ? 'One row was not imported'
+            : `${outcome.failures.length} rows were not imported`,
+        // The rest of the sheet is already enrolled. Taking the file off means
+        // the button cannot enrol them again; the office uploads a file of
+        // just the rows listed, corrected.
+        reset: ['roster'],
+      };
     },
   };
 }
@@ -1541,7 +1654,20 @@ export const adminFlows: Record<string, AdminFlow[]> = {
   ],
   arms: [{ name: 'place', label: 'Place students', build: placeStudents }],
   subjects: [{ name: 'classes', label: 'Teach to classes', build: teachTo }],
-  students: [{ name: 'move', label: 'Promote or transfer', build: promote }],
+  // `move` stays first: a link with no `?flow=` opens the first flow, and every
+  // record's "Promote or transfer" button was written before there were two.
+  // Import is the list's, beside "Add student" — never on a record.
+  students: [
+    { name: 'move', label: 'Promote or transfer', build: promote },
+    {
+      name: 'import',
+      label: 'Import students',
+      fromList: true,
+      beside: true,
+      when: () => false,
+      build: importStudents,
+    },
+  ],
   applicants: [{ name: 'review', label: 'Review application', build: review }],
   // Two flows rather than one with a decision box: releasing is the common
   // answer and wants no form at all, and sending back is meaningless without

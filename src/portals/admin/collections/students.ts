@@ -1,21 +1,20 @@
 import { PHOTO_KEY } from '@/features/collections/photo-key'
 import { officeHolds } from '@/features/auth/access'
-import type { Parent } from '@/api/parents/types'
 import type { Student } from '@/api/students/types'
 import { heldRows } from '@/db/collection'
-import { refClasses, refGuardians, refSessions, refStudents } from '@/db/collections/reference'
+import { refClasses, refSessions, refStudents } from '@/db/collections/reference'
 import { enqueue } from '@/db/drain'
 import { SET, WRITE } from '@/db/ids'
 import { DRAWN_STATES, isLocalKey, newLocalKey, type OutboxOp } from '@/db/outbox'
 import { outbox } from '@/db/store'
-import { guardianOption } from '@/features/collections/guardian-option'
 import { localFirst } from '@/features/collections/local-first'
 import { BLANK } from '@/features/collections/blank'
 import { byId } from '@/features/collections/order'
 import { byClassArmAndStanding } from './narrow'
 import { pendingStanding, withPendingState } from './pending-state'
-import { optionLabels } from '@/features/collections/option-feeds'
 import { studentsService } from '@/api/students/service'
+import { guardiansService } from '@/api/guardians/service'
+import { guardianRow } from './guardian-row'
 import { carriesFile } from '@/api/client'
 import { DOCUMENT_MAX_BYTES } from '@/lib/file-size'
 import type {
@@ -66,16 +65,6 @@ const countHeld = (
   ).length
 }
 
-
-/** The households the school holds, so the register can name a student's own. */
-const guardianNames = () => optionLabels('guardians')
-
-/** The same lookup, built off the household set the register already holds. */
-const namesFrom = (guardians: Parent[]): ReadonlyMap<string, string> =>
-  new Map(guardians.map((parent) => {
-    const option = guardianOption(parent)
-    return [option.value, option.label]
-  }))
 
 /**
  * The session a student enrolled now joins, read off the device.
@@ -190,7 +179,7 @@ const IDENTITY: FormSectionSpec = {
       multiline: true,
       wide: true,
       placeholder: '14 Ogui Road, Enugu',
-      hint: 'Where the student lives — the household on the guardian record, unless the student boards elsewhere.',
+      hint: 'Where the student lives, or where they board.',
     },
   ],
 }
@@ -229,26 +218,47 @@ const ORIGIN: FormSectionSpec = {
 }
 
 /**
- * Who to reach about this student. The household already holds the email, the
- * phone and the address, so the form links to it by id rather than asking the
- * office to copy three fields it has on file under Parents.
+ * Who to reach about this student is not asked on this form any more. The
+ * school keeps a student's guardians on the student — several of them, each
+ * with their own phone and relationship — through `guardians/students/{id}`,
+ * and those are added from the student's Guardians tab once the student has
+ * an id. See `GUARDIANS_TAB`.
  */
-const CONTACT: FormSectionSpec = {
-  title: 'Guardian',
-  fields: [
-    {
-      key: 'sparent_id',
-      label: 'Guardian on record',
-      required: true,
-      wide: true,
-      // Guardians run to the hundreds, so the office searches by father or
-      // mother's name rather than scrolling a dropdown of all of them. The
-      // linked household's name is on the row, so an edit opens showing it.
-      searchFrom: 'guardians',
-      searchLabelKey: 'parent',
-      hint: 'Search by the father or mother’s name. Their email, phone and address come with the household — add it under Parents first if it is not listed.',
-    },
+
+/**
+ * A student's guardians, read and added from the student's own page.
+ *
+ * **On the query path, deliberately** — like the Fees and Results tabs beside
+ * it, and not as a set on the device. There is no school-wide list: every path
+ * is one student's, so holding them would mean a request per student for the
+ * whole register, and a set keyed on a guardian id nobody has yet seen the
+ * school send is how a register quietly holds two copies of one person (the
+ * upload batches were left off the device for the same reason). The cost is
+ * that this tab needs a connection; adding and removing do not — both queue.
+ * A school-wide read is on the list of what the server needs.
+ *
+ * A guardian added with no connection is not drawn here until the school has
+ * it, as a topic is not — the toast says it is saved on the device and the
+ * pending-work drawer shows it waiting.
+ */
+const GUARDIANS_TAB: NonNullable<CollectionDef['tabs']>[number] = {
+  label: 'Guardians',
+  columns: [
+    { key: 'name', label: 'Name' },
+    { key: 'relationship', label: 'Relationship' },
+    { key: 'phone', label: 'Phone' },
   ],
+  source: async (recordId) =>
+    (await guardiansService.forStudent(recordId)).map((one, place) =>
+      guardianRow(recordId, one, place),
+    ),
+  empty: 'Nobody is on file for this student yet. Add a guardian so the school has someone to call.',
+  rowRecord: (_studentId, row) => ({ collection: 'student-guardians', recordId: row.id }),
+  add: (recordId) => ({
+    label: 'Add guardian',
+    collection: 'student-guardians',
+    values: { student_id: recordId },
+  }),
 }
 
 /** Only a new record asks for its documents; the edit form is the record's text. */
@@ -312,8 +322,6 @@ const PERSON_DETAIL = [
   { key: 'school', label: 'Previous school' },
   { key: 'father', label: 'Father' },
   { key: 'mother', label: 'Mother' },
-  { key: 'guardianEmail', label: 'Guardian email' },
-  { key: 'guardianHome', label: 'Guardian address' },
 ]
 
 /**
@@ -369,6 +377,7 @@ export const students: CollectionDef = {
       ],
       source: (recordId) => studentsService.results(recordId).then((results) => results.map(resultRow)),
     },
+    GUARDIANS_TAB,
     DOCUMENTS_TAB,
   ],
   path: '/admin/students',
@@ -447,7 +456,7 @@ export const students: CollectionDef = {
       }),
   },
   /*
-   * Read off the device, joined to the household directory.
+   * Read off the device.
    *
    * The student register is the one set that scales with the school rather than
    * with how it is organised, and it is held whole — see `A_SCHOOL`. A school
@@ -455,37 +464,28 @@ export const students: CollectionDef = {
    */
   collection: localFirst({
     entities: refStudents,
-    lookup: refGuardians,
-    rows: (all: Student[], guardians: Parent[]) => {
-      const named = namesFrom(guardians)
-      return byId(all).map((student) => studentRow(student, named))
-    },
+    rows: (all: Student[]) => byId(all).map((student) => studentRow(student)),
     narrow: byClassArmAndStanding,
     queued: queuedStudents,
     overlay: withPendingStanding,
   }),
   source: async ({ page, q, filters }) => {
-    // Both at once: the register does not wait on the guardian names to know
-    // who is on it, and a slow directory cannot hold up the page.
-    const [{ items, pagination }, guardians] = await Promise.all([
-      studentsService.list({
-        page,
-        limit: PAGE_SIZE,
-        q,
-        department_id: asId(filters.department_id),
-        class_arm_id: asId(filters.class_arm_id),
-        status: filters.status || undefined,
-        studentstatus: filters.studentstatus || undefined,
-      }),
-      guardianNames(),
-    ])
-    return { items: items.map((student) => studentRow(student, guardians)), pagination }
+    const { items, pagination } = await studentsService.list({
+      page,
+      limit: PAGE_SIZE,
+      q,
+      department_id: asId(filters.department_id),
+      class_arm_id: asId(filters.class_arm_id),
+      status: filters.status || undefined,
+      studentstatus: filters.studentstatus || undefined,
+    })
+    return { items: items.map((student) => studentRow(student)), pagination }
   },
   record: async (recordId) => {
     if (isLocalKey(recordId)) {
       return queuedStudents(outbox().toArray).find((row) => row.id === recordId)
     }
-    return studentRow(await studentsService.get(recordId), await guardianNames())
+    return studentRow(await studentsService.get(recordId))
   },
   queue: async (values, recordId) => {
     if (recordId) {
@@ -541,7 +541,6 @@ export const students: CollectionDef = {
       ],
     },
     ORIGIN,
-    CONTACT,
     DOCUMENTS,
   ],
 }

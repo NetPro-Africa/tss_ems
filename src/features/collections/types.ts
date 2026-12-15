@@ -125,6 +125,13 @@ export type FlowSpec = {
   /** The flow needs no record, so the list's primary action opens it. */
   fromList?: boolean
   /**
+   * The flow needs no record either, but it is not the list's main verb: it is
+   * drawn in outline beside the primary action and never replaces it. Importing
+   * a class register is the case — "Add student" still has to open the
+   * enrolment form, which `fromList` would have taken over.
+   */
+  beside?: boolean
+  /**
    * Records this flow can be run against. A settled invoice cannot be paid
    * twice — the API refuses with 409 — so it gets no button rather than one
    * that always fails. A flow without this is offered on every record.
@@ -627,6 +634,15 @@ export type CollectionDef = {
    * same as editing it.
    */
   readonly?: boolean
+  /**
+   * Records are created and removed here but never changed — the school has
+   * no endpoint to change one. A student's guardian is the case: there is
+   * `POST` and `DELETE` and nothing between. The record page offers no Edit,
+   * the edit route refuses, and Remove moves onto the record page itself,
+   * since the edit form is where it lives otherwise. Unlike `readonly`, the
+   * create form stays open.
+   */
+  editable?: false
   summary?: { label: string; value: string }[]
   /**
    * Summary tiles the API counts, replacing `summary` where a collection has

@@ -60,9 +60,9 @@ test('where the student came from is however much of it the school holds', () =>
   assert.equal(studentRow(placed).origin, 'Obinze · Abuja Federal Capital Territor · Nigeria')
 })
 
-test('the linked household is read off the expanded sparent, jobs and all', () => {
-  // `GET /students/{id}` expands the guardian record; each parent reads as name,
-  // phone and job, and the household's email and address come with it.
+test('a linked household no longer stands in for the parents', () => {
+  // Guardians are kept on the student now and read on their own tab; the
+  // household `GET /students/{id}` still expands is not drawn as the parents.
   const linked = studentRow({
     ...(student as object),
     sparent: {
@@ -74,22 +74,20 @@ test('the linked household is read off the expanded sparent, jobs and all', () =
       address: 'Wilfred okereke street Obinze', status: 'active',
     },
   } as never)
-  assert.equal(linked.father, 'Juliet Julie · 09093423758 · Business')
-  assert.equal(linked.mother, 'Ugochi · 070847364732 · Trader')
-  assert.equal(linked.guardianEmail, 'julietchigozirim47@gmail.com')
-  assert.equal(linked.guardianHome, 'Wilfred okereke street Obinze')
+  assert.equal(linked.father, '\u2014')
+  assert.equal(linked.mother, '\u2014')
+  assert.equal('guardianEmail' in linked, false)
+  assert.equal('sparent_id' in linked, false)
 })
 
-test('the student\u2019s own typed parent is the fallback when none is linked', () => {
-  // A record entered before a household was linked carries the parent on the
-  // student itself; with no sparent expanded, that is what shows.
+test('the student\u2019s own typed parent is what the panel shows', () => {
+  // Typed in at application, and carried on the student itself.
   const typed = studentRow({
     ...(student as object),
     sparent: null,
     fathersname: 'Mr O. Udoye', fatherphone: '0803 441 2280',
   } as never)
   assert.equal(typed.father, 'Mr O. Udoye · 0803 441 2280')
-  assert.equal(typed.guardianEmail, '\u2014')
 })
 
 test('a guardian is shown with the number to reach them on', () => {
@@ -161,25 +159,11 @@ test('a result is read whichever way the endpoint spells its columns', () => {
   })
 })
 
-test('the parent column names the linked household', () => {
-  const linked = { ...(student as object), sparent_id: 7 } as never
-  const guardians = new Map([['7', 'Emmanuel Udo & Chidinma Udo']])
-  assert.equal(studentRow(linked, guardians).parent, 'Emmanuel Udo & Chidinma Udo')
-})
-
-test('a student linked to no household falls back to the typed-in parent', () => {
-  const typed = { ...(student as object), sparent_id: null, fathersname: 'Mr O. Udoye' } as never
-  assert.equal(studentRow(typed, new Map()).parent, 'Mr O. Udoye')
-})
-
-test('a household the directory does not name does not blank the column', () => {
-  const stale = { ...(student as object), sparent_id: 99, mothersname: 'Mrs J. Nwosu' } as never
-  assert.equal(studentRow(stale, new Map([['7', 'Someone else']])).parent, 'Mrs J. Nwosu')
-})
-
-test('the register still reads without a directory at all', () => {
-  const linked = { ...(student as object), sparent_id: 7, fathersname: 'Mr O. Udoye' } as never
-  assert.equal(studentRow(linked).parent, 'Mr O. Udoye')
+test('the parent column reads the parent typed onto the student', () => {
+  const typed = { ...(student as object), sparent_id: 7, fathersname: 'Mr O. Udoye' } as never
+  assert.equal(studentRow(typed).parent, 'Mr O. Udoye')
+  const mother = { ...(student as object), mothersname: 'Mrs J. Nwosu' } as never
+  assert.equal(studentRow(mother).parent, 'Mrs J. Nwosu')
 })
 
 test('the suspend button offers the state the student is not in', () => {

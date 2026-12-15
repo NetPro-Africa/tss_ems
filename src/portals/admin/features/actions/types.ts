@@ -84,6 +84,13 @@ export type ActionOutcome = {
   message: string
   /** One line per student the API would not move, with its reason. */
   failures?: string[]
+  /** Said over the failures, where they are not students who did not move. */
+  failureHeading?: string
+  /**
+   * Fields emptied when the flow holds open on its failures — the ones that
+   * would repeat work already done if the button were pressed again.
+   */
+  reset?: string[]
 }
 
 /**

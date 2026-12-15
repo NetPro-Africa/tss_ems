@@ -90,7 +90,8 @@ export async function loadRecordForEdit(
   // Reachable by URL even where no button offers it, so the guard lives here
   // rather than only on the page that draws the pencil. A record that did not
   // come back has nothing to edit, so that one stays a 404.
-  if (!loaded?.record || loaded.definition.readonly) return undefined
+  if (!loaded?.record || loaded.definition.readonly || loaded.definition.editable === false)
+    return undefined
   return {
     ...loaded,
     record: loaded.record,

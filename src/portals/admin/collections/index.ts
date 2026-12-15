@@ -10,6 +10,7 @@ import { results, resultQueue } from './results'
 import { logs } from './school'
 import { staff, staffAdmin, staffOther, staffTeachers } from './staff'
 import { applicants, students } from './students'
+import { studentGuardians } from './guardians'
 import type { CollectionDef } from '@/features/collections/types'
 
 /** Every admin list page, keyed by its route id. */
@@ -19,6 +20,7 @@ export const adminCollections = {
   invoices,
   spendings,
   students,
+  'student-guardians': studentGuardians,
   applicants,
   staff,
   'staff-admin': staffAdmin,

@@ -27,7 +27,7 @@ function asId(value: unknown): number | undefined {
  * — `mname` and `previousschool` — are the exceptions: they go as null, so an
  * empty box means the student has none rather than "leave what is on file".
  * `department_id` is the only number the endpoint insists on; the arm and
- * guardian go as the strings the selects hold, which is what the API accepts.
+ * arm goes as the string the select holds, which is what the API accepts.
  *
  * Admission and enrolment are not in here: the form does not ask for them, and
  * each caller says for itself what a record it is creating starts out as.
@@ -51,7 +51,10 @@ export function studentBody(values: FormValues, sessionId?: number): StudentBody
     previousschool: text(values.previousschool) ?? null,
     department_id: Number.isFinite(department) && department > 0 ? department : undefined,
     class_arm_id: text(values.class_arm_id),
-    sparent_id: text(values.sparent_id),
+    // No `sparent_id`, ever. A student's guardians are kept on the student
+    // now (`guardians/students/{id}`) rather than by pointing at a household,
+    // and the form no longer asks for one. Left out rather than sent empty, so
+    // an edit leaves a household already on file exactly where it is.
     // The form holds a country as its ISO code, which is the one thing about a
     // country that is not the school's own. The number is, and is looked up
     // here — a country the school has no id for is stored without one.

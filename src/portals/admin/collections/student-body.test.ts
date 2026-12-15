@@ -13,6 +13,7 @@ const filled = {
   address: 'Owerri',
   phone: '',
   class_arm_id: '4',
+  // A form opened before the guardian field was taken off could still hold it.
   sparent_id: '2',
   religion: 'traditionalist',
   // The form holds the ISO code for a country and the school's own id for a
@@ -35,7 +36,6 @@ test('the form goes out exactly as the endpoint asks for it', () => {
     address: 'Owerri',
     phone: undefined,
     class_arm_id: '4',
-    sparent_id: '2',
     religion: 'traditionalist',
     previousschool: 'Holy Ghost Primary School, Enugu',
     country_id: 160,
@@ -69,10 +69,16 @@ test('a field left empty is left out, so editing one section clears nothing', ()
   const body = studentBody(sparse, 1)
   assert.equal(body.address, undefined)
   assert.equal(body.class_arm_id, undefined)
-  assert.equal(body.sparent_id, undefined)
   assert.equal(body.dob, undefined)
   assert.equal(body.country_id, undefined)
   assert.equal(body.state_id, undefined)
+})
+
+test('the household link is never sent, so an edit cannot unlink one', () => {
+  // Guardians are kept on the student now; a body with `sparent_id: ''` would
+  // read to the school as "this student has no household".
+  assert.equal('sparent_id' in studentBody(filled, 1), false)
+  assert.equal('sparent_id' in studentBody({ fname: 'A', lname: 'B', department_id: '1' }), false)
 })
 
 test('a class nobody picked is not sent as a zero', () => {

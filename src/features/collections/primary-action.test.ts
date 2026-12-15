@@ -72,6 +72,17 @@ test('a create route alone is not enough to publish a create page', () => {
   )
 })
 
+test('a flow drawn beside the list button never takes it over', () => {
+  // Importing students stands beside "Add student"; enrolment still opens.
+  assert.equal(
+    primaryActionKind(def('Add student'), routes, [
+      { name: 'move', label: 'Promote or transfer' },
+      { name: 'import', label: 'Import students', fromList: true, beside: true },
+    ]),
+    'create',
+  )
+})
+
 test('a portal with no create route falls through to its own destination', () => {
   const readOnly = { record: '/parent/$collection/$recordId' } as const
   // Nothing to link to and no create route: the prototype's unwired button.

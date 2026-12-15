@@ -1,4 +1,4 @@
-import { bodyOrForm, paginated, request } from '../client'
+import { bodyOrForm, paginated, request, toFormData } from '../client'
 import type { Id } from '../types'
 import type { Invoice } from '../invoices/types'
 import type {
@@ -50,6 +50,17 @@ export const studentsService = {
 
   promote: (body: PromoteStudentsBody) =>
     request<unknown>('students/promote', { method: 'POST', body }),
+
+  /**
+   * A class register from a spreadsheet: one CSV, every row enrolled into the
+   * class and arm named beside it. Multipart, under the school's own names.
+   *
+   * The answer is typed `unknown` on purpose: nobody has yet seen this
+   * endpoint answer, so `importOutcome` reads it tolerantly rather than
+   * trusting a shape. See `student-import.ts`.
+   */
+  import: (body: { roster: File; department_id: string; class_arm_id: string }) =>
+    request<unknown>('students/import', { method: 'POST', form: toFormData(body) }),
 
   invoices: (id: Id) =>
     request<{ invoices: Invoice[] }>(`students/${id}/invoices`).then((data) => data.invoices),
