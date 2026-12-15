@@ -1,6 +1,7 @@
 import { paginated, request } from '../client'
 import type { Id } from '../types'
 import type { Admin } from '../users/types'
+import { isHiddenAdmin } from './hidden'
 import type {
   AdminActivity,
   AdminListParams,
@@ -12,9 +13,16 @@ import type {
 
 export const adminsService = {
   list: (params: AdminListParams = {}) =>
-    request<Record<string, unknown>>('admins', { query: { ...params } }).then((data) =>
-      paginated<Admin>(data, 'admins'),
-    ),
+    request<Record<string, unknown>>('admins', { query: { ...params } }).then((data) => {
+      // The vendor's own logins are left off every list — see `hidden.ts`.
+      const page = paginated<Admin>(data, 'admins')
+      const items = page.items.filter((admin) => !isHiddenAdmin(admin))
+      const dropped = page.items.length - items.length
+      return {
+        items,
+        pagination: { ...page.pagination, total: Math.max(0, page.pagination.total - dropped) },
+      }
+    }),
 
   /** The caller's own office record. */
   profile: () => request<{ admin: Admin }>('admins/profile').then((data) => data.admin),
